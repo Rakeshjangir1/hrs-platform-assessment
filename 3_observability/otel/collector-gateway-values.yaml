@@ -1,0 +1,122 @@
+# OpenTelemetry Collector - GATEWAY (Deployment, scaled with HPA)
+# Single exit point to New Relic. Does sampling, filtering and holds the license key.
+# Install:
+#   kubectl -n observability create secret generic newrelic-license --from-literal=key=<NEW_RELIC_LICENSE_KEY>
+#   helm install otel-gateway open-telemetry/opentelemetry-collector -n observability -f collector-gateway-values.yaml
+
+mode: deployment
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+
+replicaCount: 2
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+nodeSelector:
+  node-role: system
+tolerations:
+  - key: node-role
+    operator: Equal
+    value: system
+    effect: NoSchedule
+
+extraEnvs:
+  - name: NEW_RELIC_LICENSE_KEY
+    valueFrom:
+      secretKeyRef:
+        name: newrelic-license
+        key: key
+
+config:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+
+  processors:
+    memory_limiter:
+      check_interval: 1s
+      limit_percentage: 80
+      spike_limit_percentage: 20
+
+    # Drop noisy data to control New Relic cost
+    filter/noise:
+      error_mode: ignore
+      traces:
+        span:
+          - 'attributes["http.route"] == "/healthz"'
+      logs:
+        log_record:
+          - 'severity_number < SEVERITY_NUMBER_INFO'
+
+    # Keep all errors and slow requests, sample the rest at 20%
+    tail_sampling:
+      decision_wait: 10s
+      policies:
+        - name: errors
+          type: status_code
+          status_code:
+            status_codes: [ERROR]
+        - name: slow
+          type: latency
+          latency:
+            threshold_ms: 1000
+        - name: sample-rest
+          type: probabilistic
+          probabilistic:
+            sampling_percentage: 20
+
+    # Data with no tenant label is marked as platform owned
+    transform/tenant_default:
+      error_mode: ignore
+      metric_statements:
+        - context: resource
+          statements:
+            - set(attributes["tenant"], "platform") where attributes["tenant"] == nil
+      trace_statements:
+        - context: resource
+          statements:
+            - set(attributes["tenant"], "platform") where attributes["tenant"] == nil
+      log_statements:
+        - context: resource
+          statements:
+            - set(attributes["tenant"], "platform") where attributes["tenant"] == nil
+
+    # New Relic works best with delta temporality for counters
+    cumulativetodelta: {}
+
+    batch:
+      send_batch_size: 1000
+      timeout: 5s
+
+  exporters:
+    otlphttp/newrelic:
+      endpoint: https://otlp.eu01.nr-data.net   # EU data center, matches eu-central-1
+      headers:
+        api-key: ${env:NEW_RELIC_LICENSE_KEY}
+      compression: gzip
+      retry_on_failure:
+        enabled: true
+      sending_queue:
+        enabled: true
+        queue_size: 5000
+
+  service:
+    pipelines:
+      metrics:
+        receivers: [otlp]
+        processors: [memory_limiter, transform/tenant_default, cumulativetodelta, batch]
+        exporters: [otlphttp/newrelic]
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, filter/noise, tail_sampling, transform/tenant_default, batch]
+        exporters: [otlphttp/newrelic]
+      logs:
+        receivers: [otlp]
+        processors: [memory_limiter, filter/noise, transform/tenant_default, batch]
+        exporters: [otlphttp/newrelic]

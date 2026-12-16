@@ -1,0 +1,81 @@
+# OpenTelemetry Collector - AGENT (DaemonSet, one per node)
+# Collects node / pod metrics, container logs and receives app traces.
+# Adds k8s metadata and the "tenant" label, then sends to the gateway.
+# Install:
+#   helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
+#   helm install otel-agent open-telemetry/opentelemetry-collector -n observability -f collector-agent-values.yaml
+
+mode: daemonset
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+
+presets:
+  kubernetesAttributes:
+    enabled: true
+  kubeletMetrics:
+    enabled: true
+  hostMetrics:
+    enabled: true
+  logsCollection:
+    enabled: true
+
+tolerations:
+  - operator: Exists   # run on system and app nodes
+
+config:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+  processors:
+    memory_limiter:
+      check_interval: 1s
+      limit_percentage: 80
+      spike_limit_percentage: 20
+    k8sattributes:
+      extract:
+        metadata:
+          - k8s.namespace.name
+          - k8s.pod.name
+          - k8s.deployment.name
+          - k8s.node.name
+        labels:
+          # every team namespace has label tenant=<team>, copy it to all data
+          - tag_name: tenant
+            key: tenant
+            from: namespace
+    resource:
+      attributes:
+        - key: k8s.cluster.name
+          value: hrs-platform-prod
+          action: upsert
+        - key: deployment.environment
+          value: prod
+          action: upsert
+    batch: {}
+
+  exporters:
+    otlp:
+      endpoint: otel-gateway-opentelemetry-collector.observability.svc.cluster.local:4317
+      tls:
+        insecure: true   # traffic stays inside the cluster
+
+  service:
+    pipelines:
+      metrics:
+        receivers: [otlp, kubeletstats, hostmetrics]
+        processors: [memory_limiter, k8sattributes, resource, batch]
+        exporters: [otlp]
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, k8sattributes, resource, batch]
+        exporters: [otlp]
+      logs:
+        receivers: [otlp, filelog]
+        processors: [memory_limiter, k8sattributes, resource, batch]
+        exporters: [otlp]

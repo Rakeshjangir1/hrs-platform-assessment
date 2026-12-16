@@ -1,0 +1,135 @@
+{
+  "name": "HRS Platform - Overview",
+  "permissions": "PUBLIC_READ_WRITE",
+  "variables": [
+    {
+      "name": "tenant",
+      "title": "Team",
+      "type": "NRQL",
+      "nrqlQuery": {
+        "query": "SELECT uniques(tenant) FROM Metric SINCE 1 day ago"
+      },
+      "isMultiSelection": true,
+      "replacementStrategy": "STRING",
+      "defaultValues": [{ "value": { "string": "*" } }]
+    }
+  ],
+  "pages": [
+    {
+      "name": "SLOs",
+      "widgets": [
+        {
+          "title": "Availability per team (SLO 99.9%)",
+          "visualization": { "id": "viz.billboard" },
+          "layout": { "column": 1, "row": 1, "width": 6, "height": 3 },
+          "rawConfiguration": {
+            "nrqlQueries": [{
+              "query": "SELECT percentage(count(*), WHERE otel.status_code != 'ERROR') AS 'Availability %' FROM Span WHERE span.kind = 'server' AND tenant IN ({{tenant}}) FACET tenant SINCE 30 days ago"
+            }],
+            "thresholds": [{ "alertSeverity": "CRITICAL", "value": 99.9 }]
+          }
+        },
+        {
+          "title": "p95 latency per team (SLO < 500 ms)",
+          "visualization": { "id": "viz.line" },
+          "layout": { "column": 7, "row": 1, "width": 6, "height": 3 },
+          "rawConfiguration": {
+            "nrqlQueries": [{
+              "query": "SELECT percentile(duration.ms, 95) FROM Span WHERE span.kind = 'server' AND tenant IN ({{tenant}}) FACET tenant TIMESERIES"
+            }]
+          }
+        },
+        {
+          "title": "Error budget left this month (99.9% target)",
+          "visualization": { "id": "viz.table" },
+          "layout": { "column": 1, "row": 4, "width": 12, "height": 3 },
+          "rawConfiguration": {
+            "nrqlQueries": [{
+              "query": "SELECT 100 - ((filter(count(*), WHERE otel.status_code = 'ERROR') / count(*) * 100) / 0.1 * 100) AS 'Error budget left %' FROM Span WHERE span.kind = 'server' AND tenant IN ({{tenant}}) FACET tenant SINCE this month"
+            }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Resources",
+      "widgets": [
+        {
+          "title": "CPU used per team (cores)",
+          "visualization": { "id": "viz.area" },
+          "layout": { "column": 1, "row": 1, "width": 6, "height": 3 },
+          "rawConfiguration": {
+            "nrqlQueries": [{
+              "query": "SELECT sum(k8s.pod.cpu.usage) FROM Metric WHERE tenant IN ({{tenant}}) FACET tenant TIMESERIES"
+            }]
+          }
+        },
+        {
+          "title": "Memory used per team (GiB)",
+          "visualization": { "id": "viz.area" },
+          "layout": { "column": 7, "row": 1, "width": 6, "height": 3 },
+          "rawConfiguration": {
+            "nrqlQueries": [{
+              "query": "SELECT sum(k8s.pod.memory.working_set) / 1073741824 FROM Metric WHERE tenant IN ({{tenant}}) FACET tenant TIMESERIES"
+            }]
+          }
+        },
+        {
+          "title": "Node CPU utilisation",
+          "visualization": { "id": "viz.line" },
+          "layout": { "column": 1, "row": 4, "width": 6, "height": 3 },
+          "rawConfiguration": {
+            "nrqlQueries": [{
+              "query": "SELECT average(k8s.node.cpu.utilization) * 100 FROM Metric FACET k8s.node.name TIMESERIES"
+            }]
+          }
+        },
+        {
+          "title": "Pod restarts per team (last 24h)",
+          "visualization": { "id": "viz.bar" },
+          "layout": { "column": 7, "row": 4, "width": 6, "height": 3 },
+          "rawConfiguration": {
+            "nrqlQueries": [{
+              "query": "SELECT sum(k8s.container.restarts) FROM Metric WHERE tenant IN ({{tenant}}) FACET tenant SINCE 24 hours ago"
+            }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "CI/CD",
+      "widgets": [
+        {
+          "title": "Deployments per team (last 7 days)",
+          "visualization": { "id": "viz.bar" },
+          "layout": { "column": 1, "row": 1, "width": 6, "height": 3 },
+          "rawConfiguration": {
+            "nrqlQueries": [{
+              "query": "SELECT count(*) FROM Span WHERE service.name LIKE 'ci-%' AND parent.id IS NULL AND tenant IN ({{tenant}}) FACET tenant SINCE 7 days ago"
+            }]
+          }
+        },
+        {
+          "title": "Pipeline duration p95 (min)",
+          "visualization": { "id": "viz.line" },
+          "layout": { "column": 7, "row": 1, "width": 6, "height": 3 },
+          "rawConfiguration": {
+            "nrqlQueries": [{
+              "query": "SELECT percentile(duration.ms, 95) / 60000 FROM Span WHERE service.name LIKE 'ci-%' AND parent.id IS NULL AND tenant IN ({{tenant}}) FACET tenant TIMESERIES"
+            }]
+          }
+        },
+        {
+          "title": "Pipeline failure rate %",
+          "visualization": { "id": "viz.billboard" },
+          "layout": { "column": 1, "row": 4, "width": 12, "height": 3 },
+          "rawConfiguration": {
+            "nrqlQueries": [{
+              "query": "SELECT percentage(count(*), WHERE otel.status_code = 'ERROR') FROM Span WHERE service.name LIKE 'ci-%' AND parent.id IS NULL AND tenant IN ({{tenant}}) FACET tenant SINCE 7 days ago"
+            }]
+          }
+        }
+      ]
+    }
+  ]
+}
