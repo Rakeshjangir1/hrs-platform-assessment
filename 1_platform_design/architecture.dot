@@ -1,0 +1,37 @@
+digraph G {
+  rankdir=LR; compound=true; fontname="Helvetica"; node [fontname="Helvetica", shape=box, style="rounded,filled", fillcolor="#ffffff", fontsize=11]; edge [fontname="Helvetica", fontsize=9];
+  dev [label="Engineers\n(20 to 50+ teams)", shape=ellipse, fillcolor="#e8f0fe"];
+  gh [label="GitHub\nteam repos +\nGitHub Actions", fillcolor="#f1f3f4"];
+  users [label="End users", shape=ellipse, fillcolor="#e8f0fe"];
+  nr [label="New Relic\n(OTLP endpoint)\nDashboards, SLOs, Alerts", fillcolor="#e6f4ea"];
+  subgraph cluster_aws { label="AWS eu-central-1"; style="rounded"; color="#ff9900";
+    ecr [label="ECR\n1 repo per team\nscan on push"];
+    iam [label="IAM\nGitHub OIDC role per team\nIRSA role per team"];
+    sm [label="Secrets Manager\n/platform/<team>/*"];
+    s3 [label="S3 artifacts bucket\nprefix per team\nversioned + KMS"];
+    subgraph cluster_vpc { label="VPC 10.0.0.0/16 (3 AZs)"; style="rounded"; color="#4285f4";
+      alb [label="ALB\n(public subnets)", fillcolor="#fff7e0"];
+      subgraph cluster_eks { label="EKS cluster (private subnets)"; style="rounded"; color="#34a853";
+        subgraph cluster_sys { label="system node group"; style="dashed";
+          ing [label="ingress-nginx"]; argo [label="Argo CD\nAppProject per team"]; otel [label="OTel Collector\nagent + gateway"]; ca [label="Cluster Autoscaler\n(Karpenter later)"];
+        }
+        subgraph cluster_apps { label="apps node group"; style="dashed";
+          ta [label="ns: team-payments\nquota, limits,\ndefault-deny netpol,\nRole, IRSA SA", fillcolor="#fce8e6"];
+          tb [label="ns: team-search\n(same guardrails)", fillcolor="#fce8e6"];
+          tc [label="ns: team-...\n(1 per team)", fillcolor="#fce8e6"];
+        }
+      }
+      rds [label="RDS PostgreSQL Multi-AZ\n(database subnets)\n1 DB + user per team", fillcolor="#fff7e0"];
+    }
+  }
+  dev -> gh [label="push code"];
+  gh -> ecr [label="build + push image\n(OIDC, no keys)"];
+  gh -> iam [style=dashed, label="assume role"];
+  argo -> gh [label="pull manifests\n(GitOps)"];
+  argo -> ta; argo -> tb; argo -> tc;
+  users -> alb -> ing -> ta; ing -> tb;
+  ta -> rds; tb -> rds; ta -> s3 [label="own prefix only"]; ta -> sm;
+  ecr -> ta [style=dashed, label="image pull"];
+  ta -> otel [style=dotted]; tb -> otel [style=dotted]; tc -> otel [style=dotted];
+  otel -> nr [label="OTLP\n(tenant tag)"];
+}
