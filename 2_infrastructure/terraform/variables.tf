@@ -45,8 +45,8 @@ variable "teams" {
     cpu/memory are quota totals for the team namespace.
   EOT
   type = map(object({
-    iam_role_arn = string        # IAM role (SSO) used by the team's engineers
-    github_repos = list(string)  # repos allowed to push images for this team
+    iam_role_arn = string       # IAM role (SSO) used by the team's engineers
+    github_repos = list(string) # repos allowed to push images for this team
     cpu_quota    = string
     memory_quota = string
     pod_quota    = number

@@ -41,7 +41,7 @@ helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm
 helm install otel-gateway open-telemetry/opentelemetry-collector -n observability -f otel/collector-gateway-values.yaml
 helm install otel-agent   open-telemetry/opentelemetry-collector -n observability -f otel/collector-agent-values.yaml
 
-cd newrelic && terraform init && terraform apply -var newrelic_account_id=<ID>
+cd newrelic && export TF_VAR_newrelic_api_key=<USER_API_KEY> && terraform init && terraform apply -var newrelic_account_id=<ID>
 ```
 
 Apps send data to `otel-agent` on the node (or use the OpenTelemetry Operator for auto-instrumentation).

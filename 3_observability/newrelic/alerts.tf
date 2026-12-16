@@ -13,7 +13,7 @@ terraform {
 provider "newrelic" {
   region     = "EU"
   account_id = var.newrelic_account_id
-  # api key from env NEW_RELIC_API_KEY
+  api_key    = var.newrelic_api_key
 }
 
 variable "newrelic_account_id" {
@@ -92,4 +92,10 @@ resource "newrelic_nrql_alert_condition" "quota" {
   }
 
   aggregation_window = 300
+}
+
+variable "newrelic_api_key" {
+  description = "New Relic User API key (pass with TF_VAR_newrelic_api_key, never commit it)"
+  type        = string
+  sensitive   = true
 }
