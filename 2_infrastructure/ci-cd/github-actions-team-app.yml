@@ -1,0 +1,81 @@
+# Sample pipeline a team copies into its app repo as .github/workflows/deploy.yml
+# Flow: test -> build image -> push to the team's own ECR repo -> update GitOps manifest.
+# Argo CD sees the change and deploys it to the team namespace.
+
+name: build-and-deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  id-token: write   # needed for AWS OIDC
+  contents: read
+
+env:
+  AWS_REGION: eu-central-1
+  TEAM: payments                                   # change per team
+  ECR_REPO: hrs-platform/payments
+  CI_ROLE_ARN: arn:aws:iam::111122223333:role/hrs-platform-prod-ci-payments
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run unit tests
+        run: make test
+
+  build-push:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login to AWS with OIDC (no static keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push
+        id: meta
+        run: |
+          IMAGE="${{ steps.ecr.outputs.registry }}/${ECR_REPO}:${GITHUB_SHA::8}"
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Scan image (fail on critical)
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image }}
+          severity: CRITICAL
+          exit-code: "1"
+
+  update-gitops:
+    needs: build-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GitOps repo
+        uses: actions/checkout@v4
+        with:
+          repository: hrs-group/platform-gitops
+          token: ${{ secrets.GITOPS_TOKEN }}
+
+      - name: Bump image tag
+        run: |
+          cd teams/${TEAM}/overlays/prod
+          kustomize edit set image app=${{ needs.build-push.outputs.image }}
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git commit -am "deploy ${TEAM}: ${GITHUB_SHA::8}"
+          git push

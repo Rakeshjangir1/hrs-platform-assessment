@@ -1,0 +1,30 @@
+region      = "eu-central-1"
+environment = "prod"
+project     = "hrs-platform"
+github_org  = "hrs-group"
+
+platform_admin_role_arn = "arn:aws:iam::111122223333:role/PlatformAdmins"
+
+teams = {
+  payments = {
+    iam_role_arn = "arn:aws:iam::111122223333:role/team-payments-devs"
+    github_repos = ["payments-api", "payments-worker"]
+    cpu_quota    = "40"
+    memory_quota = "80Gi"
+    pod_quota    = 100
+  }
+  search = {
+    iam_role_arn = "arn:aws:iam::111122223333:role/team-search-devs"
+    github_repos = ["search-api"]
+    cpu_quota    = "20"
+    memory_quota = "40Gi"
+    pod_quota    = 60
+  }
+  booking = {
+    iam_role_arn = "arn:aws:iam::111122223333:role/team-booking-devs"
+    github_repos = ["booking-service", "booking-ui"]
+    cpu_quota    = "30"
+    memory_quota = "60Gi"
+    pod_quota    = 80
+  }
+}

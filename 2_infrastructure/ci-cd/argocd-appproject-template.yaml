@@ -1,0 +1,47 @@
+# One AppProject per team. Limits what a team can deploy and where.
+# Created by the platform team when a team is onboarded (replace TEAM).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: team-TEAM
+  namespace: argocd
+spec:
+  description: Apps owned by team TEAM
+  sourceRepos:
+    - https://github.com/hrs-group/platform-gitops.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: team-TEAM          # only its own namespace
+  clusterResourceWhitelist: []      # no cluster wide objects
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
+    - group: networking.k8s.io
+      kind: NetworkPolicy           # guardrails stay owned by the platform
+  roles:
+    - name: team-devs
+      policies:
+        - p, proj:team-TEAM:team-devs, applications, *, team-TEAM/*, allow
+      groups:
+        - team-TEAM-devs
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: TEAM-app
+  namespace: argocd
+spec:
+  project: team-TEAM
+  source:
+    repoURL: https://github.com/hrs-group/platform-gitops.git
+    targetRevision: main
+    path: teams/TEAM/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: team-TEAM
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
